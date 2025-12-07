@@ -9,7 +9,7 @@ replacements:
   - pattern: "ninja-build"
     replace: "ninja"
     skip_lines: []
-    
+
   - pattern: "qt6-rpm-macro"
     replace: "qt6-macro"
     skip_lines: []
@@ -30,6 +30,80 @@ replacements:
     
   - pattern: "%{_qt6_libdir}/qt6/modules"
     replace: "%{_qt6_datadir}/modules"
+    skip_lines: []
+  # devel替换为pkgconfig
+  - pattern: "fmt-devel"
+    replace: "pkgconfig(fmt)"
+    skip_lines: []
+  - pattern: "krb5-devel"
+    replace: "pkgconfig(krb5)"
+    skip_lines: []
+  - pattern: "libaio-devel"
+    replace: "pkgconfig(libaio)"
+    skip_lines: []
+  - pattern: "libarchive-devel"
+    replace: "pkgconfig(libarchive)"
+    skip_lines: []
+  - pattern: "bzip2-devel"
+    replace: "pkgconfig(bzip2)"
+    skip_lines: []
+  - pattern: "libedit-devel"
+    replace: "pkgconfig(libedit)"
+    skip_lines: []
+  - pattern: "libevent-devel"
+    replace: "pkgconfig(libevent)"
+    skip_lines: []
+  - pattern: "libxml2-devel"
+    replace: "pkgconfig(libxml-2.0)"
+    skip_lines: []
+  - pattern: "openssl-devel"
+    replace: "pkgconfig(openssl)"
+    skip_lines: []
+  - pattern: "pam-devel"
+    replace: "pkgconfig(pam)"
+    skip_lines: []
+  # pcre2似乎有多个pc文件
+  - pattern: "pcre2-devel"
+    replace: "pkgconfig(libpcre2-8)"
+    skip_lines: []
+  - pattern: "systemd-devel"
+    replace: "pkgconfig(libsystemd)"
+    skip_lines: []
+  - pattern: "lzo-devel"
+    replace: "pkgconfig(lzo2)"
+    skip_lines: []
+  - pattern: "libcurl-devel"
+    replace: "pkgconfig(libcurl)"
+    skip_lines: []
+  - pattern: "libxkbcommon-devel"
+    replace: "pkgconfig(xkbcommon)"
+    skip_lines: []
+  - pattern: "libtiff-devel"
+    replace: "pkgconfig(libtiff-4)"
+    skip_lines: []
+  - pattern: "zlib-devel"
+    replace: "pkgconfig(zlib)"
+    skip_lines: []
+  - pattern: "lcms2-devel"
+    replace: "pkgconfig(lcms2)"
+    skip_lines: []
+  - pattern: "libjpeg-turbo-devel"
+    replace: "pkgconfig(libjpeg)"
+    skip_lines: []
+  - pattern: "libicu-devel"
+    replace: "pkgconfig(icu-i18n)"
+    skip_lines: []
+  - pattern: "python3-devel"
+    replace: "pkgconfig(python3)"
+    skip_lines: []
+  - pattern: "utf8cpp-devel"
+    replace: "utf8cpp"
+    skip_lines: []
+  - pattern: "qt6-base-devel"
+    replace: "pkgconfig(Qt6)"
+    skip_lines: []
+  - pattern: "libX11-devel"
+    replace: "pkgconfig(x11)"
     skip_lines: []
 
 # 删除规则 - 匹配到这些模式的行将被删除
