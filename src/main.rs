@@ -1,0 +1,625 @@
+use colored::*;
+use regex::Regex;
+use serde::{Deserialize, Serialize};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process;
+
+#[derive(Debug, Deserialize, Serialize)]
+struct Config {
+    #[serde(default = "default_contributor")]
+    contributor: String,
+    replacements: Vec<Replacement>,
+    deletions: Vec<Deletion>,
+    fixed_replacements: Vec<FixedReplacement>,
+    formatting: FormattingConfig,
+}
+
+fn default_contributor() -> String {
+    "Unknown <unknown@example.com>".to_string()
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+struct Replacement {
+    pattern: String,
+    replace: String,
+    skip_lines: Vec<String>,
+    #[serde(default)]
+    is_regex: bool,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+struct Deletion {
+    pattern: String,
+    #[serde(default)]
+    is_regex: bool,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+struct FixedReplacement {
+    pattern: String,
+    replace: String,
+    #[serde(default)]
+    is_regex: bool,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+struct FormattingConfig {
+    align_base: String,
+    base_spacing: usize,
+    build_option_spacing: usize,
+    align_fields: Vec<String>,
+    source_patch_align: bool,
+}
+
+const HEADER_TEMPLATE: &str = r#"# SPDX-FileCopyrightText: (C) 2025 Institute of Software, Chinese Academy of Sciences (ISCAS)
+# SPDX-FileCopyrightText: (C) 2025 openRuyi Project Contributors
+# SPDX-FileContributor: {contributor}
+#
+# SPDX-License-Identifier: MulanPSL-2.0
+"#;
+
+const FOOTER_TEMPLATE: &str = "%changelog
+%{?autochangelog}
+";
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    
+    let spec_files = if args.is_empty() {
+        // 没有参数，处理当前目录下的所有 spec 文件
+        find_spec_files_in_dir(&std::env::current_dir().expect("无法获取当前目录"))
+    } else {
+        // 有参数，处理指定的文件或目录
+        let mut files = Vec::new();
+        for arg in args {
+            let path = Path::new(&arg);
+            
+            if !path.exists() {
+                eprintln!("{}", format!("✗ 路径不存在: {}", arg).red());
+                process::exit(1);
+            }
+            
+            if path.is_file() {
+                // 检查是否是 spec 文件
+                if path.extension().and_then(|s| s.to_str()) == Some("spec") {
+                    files.push(path.to_path_buf());
+                } else {
+                    eprintln!("{}", format!("✗ 不是 spec 文件: {}", arg).red());
+                    process::exit(1);
+                }
+            } else if path.is_dir() {
+                // 递归查找目录下的所有 spec 文件
+                files.extend(find_spec_files_recursive(path));
+            }
+        }
+        files
+    };
+    
+    if spec_files.is_empty() {
+        println!("未找到 .spec 文件");
+        process::exit(0);
+    }
+    
+    // 加载配置文件
+    let config = load_config();
+    
+    // 处理每个 spec 文件
+    for spec_file in spec_files {
+        println!("正在处理文件: {}", spec_file.display());
+        println!("{}", "=".repeat(50));
+        
+        match process_spec_file(&spec_file, &config) {
+            Ok(changes) => {
+                if changes > 0 {
+                    println!("{}", format!("✓ 文件处理完成，共 {} 处修改", changes).green());
+                } else {
+                    println!("{}", "✓ 文件处理完成，无需修改".green());
+                }
+            }
+            Err(e) => {
+                eprintln!("{}", format!("✗ 处理失败: {}", e).red());
+                process::exit(1);
+            }
+        }
+        println!("{}", "=".repeat(50));
+    }
+}
+
+fn find_spec_files_in_dir(dir: &Path) -> Vec<PathBuf> {
+    let mut files = Vec::new();
+    
+    if let Ok(entries) = fs::read_dir(dir) {
+        for entry in entries.filter_map(Result::ok) {
+            let path = entry.path();
+            if path.is_file() && path.extension().and_then(|s| s.to_str()) == Some("spec") {
+                files.push(path);
+            }
+        }
+    }
+    
+    files
+}
+
+fn find_spec_files_recursive(dir: &Path) -> Vec<PathBuf> {
+    let mut files = Vec::new();
+    
+    if let Ok(entries) = fs::read_dir(dir) {
+        for entry in entries.filter_map(Result::ok) {
+            let path = entry.path();
+            
+            if path.is_file() && path.extension().and_then(|s| s.to_str()) == Some("spec") {
+                files.push(path);
+            } else if path.is_dir() {
+                // 递归处理子目录
+                files.extend(find_spec_files_recursive(&path));
+            }
+        }
+    }
+    
+    files
+}
+
+fn load_config() -> Config {
+    // 获取可执行文件所在目录
+    let exe_dir = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(|p| p.to_path_buf()));
+    
+    // 配置文件搜索路径（按优先级）
+    let mut config_paths = vec![];
+    
+    // 1. 可执行文件所在目录
+    if let Some(dir) = exe_dir {
+        config_paths.push(dir.join("spec-formatter.yaml"));
+        config_paths.push(dir.join("config.yaml"));
+    }
+    
+    // 2. 当前工作目录
+    config_paths.push(Path::new("./spec-formatter.yaml").to_path_buf());
+    config_paths.push(Path::new("./config.yaml").to_path_buf());
+    
+    // 3. 系统配置目录
+    config_paths.push(Path::new("/etc/spec-formatter/config.yaml").to_path_buf());
+    
+    for path in config_paths {
+        if path.exists() {
+            let content = fs::read_to_string(&path)
+                .expect(&format!("无法读取配置文件: {}", path.display()));
+            return serde_yaml::from_str(&content)
+                .expect(&format!("无法解析配置文件: {}", path.display()));
+        }
+    }
+    
+    // 如果没有找到配置文件，使用默认配置
+    eprintln!("{}", "警告: 未找到配置文件，使用默认配置".yellow());
+    default_config()
+}
+
+fn default_config() -> Config {
+    Config {
+        contributor: default_contributor(),
+        replacements: vec![],
+        deletions: vec![],
+        fixed_replacements: vec![],
+        formatting: FormattingConfig {
+            align_base: "BuildSystem:".to_string(),
+            base_spacing: 4,
+            build_option_spacing: 2,
+            align_fields: vec![
+                "Name:".to_string(),
+                "Version:".to_string(),
+                "Release:".to_string(),
+            ],
+            source_patch_align: true,
+        },
+    }
+}
+
+fn process_spec_file(path: &Path, config: &Config) -> Result<usize, String> {
+    let content = fs::read_to_string(path)
+        .map_err(|e| format!("读取文件失败: {}", e))?;
+    
+    let lines: Vec<String> = content.lines().map(|s| s.to_string()).collect();
+    
+    // 1. 提取头部信息（SPDX-FileContributor），如果没有则使用配置的
+    let contributor = extract_contributor(&lines, &config.contributor);
+    
+    // 2. 提取主体内容（去除头部和尾部）
+    let body_lines = extract_body(&lines);
+    
+    // 3. 替换所有Tab为4个空格
+    let body_lines: Vec<String> = body_lines.iter()
+        .map(|line| line.replace('\t', "    "))
+        .collect();
+    
+    // 4. 应用删除规则
+    let (body_lines, deletion_count) = apply_deletions(body_lines, &config.deletions);
+    
+    // 5. 添加 RemoteAsset 标记（在 URL 和第一个 Source 之间）
+    let body_lines = ensure_remote_asset(body_lines);
+    
+    // 6. 格式化
+    let formatted_lines = format_lines(body_lines, &config.formatting);
+    
+    // 7. 在 %description 前添加空行
+    let formatted_lines = ensure_blank_before_description(formatted_lines);
+    
+    // 8. 应用固定替换
+    let (replaced_lines, fixed_count) = apply_fixed_replacements(formatted_lines, &config.fixed_replacements);
+    
+    // 9. 应用字符串替换
+    let (final_lines, replace_count) = apply_replacements(replaced_lines, &config.replacements);
+    
+    // 7. 组装最终内容
+    let mut final_content = String::new();
+    
+    // 添加头部
+    final_content.push_str(&HEADER_TEMPLATE.replace("{contributor}", &contributor));
+    final_content.push('\n');
+    
+    // 添加主体
+    for line in final_lines {
+        final_content.push_str(&line);
+        final_content.push('\n');
+    }
+    
+    // 添加尾部
+    final_content.push('\n');
+    final_content.push_str(FOOTER_TEMPLATE);
+    
+    // 写回文件
+    fs::write(path, final_content)
+        .map_err(|e| format!("写入文件失败: {}", e))?;
+    
+    Ok(deletion_count + fixed_count + replace_count)
+}
+
+fn extract_contributor(lines: &[String], default_contributor: &str) -> String {
+    for line in lines {
+        if line.contains("SPDX-FileContributor:") {
+            if let Some(contributor) = line.split(':').nth(1) {
+                let contrib = contributor.trim();
+                if !contrib.is_empty() {
+                    return contrib.to_string();
+                }
+            }
+        }
+    }
+    default_contributor.to_string()
+}
+
+fn extract_body(lines: &[String]) -> Vec<String> {
+    let mut body = Vec::new();
+    let mut in_header = true;
+    
+    for line in lines {
+        let trimmed = line.trim();
+        
+        // 跳过 SPDX 头部
+        if in_header {
+            if trimmed.starts_with("# SPDX-") || 
+               trimmed.starts_with("# SPDX-License-Identifier:") ||
+               (trimmed.starts_with("#") && trimmed.len() <= 2) {
+                continue;
+            }
+            // 遇到第一个非头部行，结束头部检测
+            if !trimmed.is_empty() {
+                in_header = false;
+            }
+        }
+        
+        // 遇到 %changelog 停止（不包含该行及之后的内容）
+        if trimmed.starts_with("%changelog") {
+            break;
+        }
+        
+        // 添加到 body（如果已经过了头部）
+        if !in_header {
+            body.push(line.clone());
+        }
+    }
+    
+    // 移除末尾的空行
+    while let Some(last) = body.last() {
+        if last.trim().is_empty() {
+            body.pop();
+        } else {
+            break;
+        }
+    }
+    
+    body
+}
+
+fn ensure_blank_before_description(lines: Vec<String>) -> Vec<String> {
+    let mut result: Vec<String> = Vec::new();
+    
+    for (i, line) in lines.iter().enumerate() {
+        let trimmed = line.trim();
+        
+        // 如果是 %description 行，且前一行不是空行，添加空行
+        if trimmed.starts_with("%description") && i > 0 {
+            if let Some(prev_line) = result.last() {
+                if !prev_line.trim().is_empty() {
+                    result.push(String::new());
+                }
+            }
+        }
+        
+        result.push(line.clone());
+    }
+    
+    result
+}
+
+fn ensure_remote_asset(lines: Vec<String>) -> Vec<String> {
+    let mut url_index: Option<usize> = None;
+    let mut first_source_index: Option<usize> = None;
+    let mut has_remote_asset = false;
+    
+    // 第一遍：找到 URL 行、第一个 Source 行和是否已有 RemoteAsset
+    for (i, line) in lines.iter().enumerate() {
+        let trimmed = line.trim();
+        
+        if trimmed.starts_with("URL:") {
+            url_index = Some(i);
+        } else if trimmed.starts_with("Source") && first_source_index.is_none() {
+            first_source_index = Some(i);
+        } else if trimmed == "#!RemoteAsset" {
+            has_remote_asset = true;
+        }
+    }
+    
+    // 如果已有 RemoteAsset，或没有 URL/Source，直接返回原内容
+    if has_remote_asset || url_index.is_none() || first_source_index.is_none() {
+        return lines;
+    }
+    
+    let url_idx = url_index.unwrap();
+    let source_idx = first_source_index.unwrap();
+    
+    // 如果 URL 在 Source 之后，说明顺序不对，直接返回
+    if url_idx >= source_idx {
+        return lines;
+    }
+    
+    // 第二遍：构建结果，在 URL 和第一个 Source 之间插入 #!RemoteAsset
+    let mut result = Vec::new();
+    for (i, line) in lines.iter().enumerate() {
+        result.push(line.clone());
+        
+        // 在 URL 行之后立即插入 #!RemoteAsset
+        if i == url_idx {
+            result.push("#!RemoteAsset".to_string());
+        }
+    }
+    
+    result
+}
+
+fn apply_deletions(lines: Vec<String>, deletions: &[Deletion]) -> (Vec<String>, usize) {
+    let mut result = Vec::new();
+    let mut count = 0;
+    
+    for line in lines {
+        let mut should_delete = false;
+        
+        for deletion in deletions {
+            if deletion.is_regex {
+                if let Ok(re) = Regex::new(&deletion.pattern) {
+                    if re.is_match(&line) {
+                        should_delete = true;
+                        count += 1;
+                        println!("{} {}", "删除行:".red(), line.trim());
+                        break;
+                    }
+                }
+            } else if line.contains(&deletion.pattern) {
+                should_delete = true;
+                count += 1;
+                println!("{} {}", "删除行:".red(), line.trim());
+                break;
+            }
+        }
+        
+        if !should_delete {
+            result.push(line);
+        }
+    }
+    
+    (result, count)
+}
+
+fn format_lines(lines: Vec<String>, config: &FormattingConfig) -> Vec<String> {
+    let mut result = Vec::new();
+    
+    // 固定的内容开始列（第16列，即字段名+冒号+空格后的位置）
+    const CONTENT_START_COLUMN: usize = 16;
+    
+    for line in lines {
+        let trimmed = line.trim();
+        
+        // 格式化主要字段（包括 BuildSystem）- 内容固定从第16列开始
+        let formatted = if trimmed.starts_with(&config.align_base) {
+            // BuildSystem 字段
+            let rest = trimmed[config.align_base.len()..].trim_start();
+            let padding = CONTENT_START_COLUMN.saturating_sub(config.align_base.len());
+            format!("{}{}{}", config.align_base, " ".repeat(padding), rest)
+        } else if let Some(field) = config.align_fields.iter().find(|f| trimmed.starts_with(*f)) {
+            // 其他对齐字段（包括 BuildRequires 和 Requires）
+            let rest = trimmed[field.len()..].trim_start();
+            let padding = CONTENT_START_COLUMN.saturating_sub(field.len());
+            format!("{}{}{}", field, " ".repeat(padding), rest)
+        }
+        // 格式化 BuildOption
+        else if trimmed.starts_with("BuildOption(") {
+            if let Some(pos) = trimmed.find("):") {
+                let prefix = &trimmed[..pos + 2];
+                let rest = trimmed[pos + 2..].trim_start();
+                format!("{}{}{}", prefix, " ".repeat(config.build_option_spacing), rest)
+            } else {
+                line.clone()
+            }
+        }
+        // 格式化 %package
+        else if trimmed.starts_with("%package") {
+            format_package_line(trimmed, CONTENT_START_COLUMN)
+        }
+        // 格式化 %description
+        else if trimmed.starts_with("%description") {
+            format_description_line(trimmed)
+        }
+        // 格式化 Source/Patch - 也对齐到第16列
+        else if config.source_patch_align && (trimmed.starts_with("Source") || trimmed.starts_with("Patch")) {
+            format_source_patch_line(trimmed, CONTENT_START_COLUMN)
+        }
+        else {
+            line.clone()
+        };
+        
+        result.push(formatted);
+    }
+    
+    result
+}
+
+fn format_package_line(line: &str, _content_start: usize) -> String {
+    if line.contains(" -n ") {
+        // %package -n subpackage -> 5个空格 + -n + 1个空格 + 包名
+        let parts: Vec<&str> = line.split_whitespace().collect();
+        if parts.len() >= 3 && parts[1] == "-n" {
+            return format!("%package     -n {}", parts[2]);
+        }
+    } else {
+        // %package subpackage -> 8个空格 + 包名
+        let parts: Vec<&str> = line.split_whitespace().collect();
+        if parts.len() >= 2 {
+            return format!("%package        {}", parts[1]);
+        }
+    }
+    line.to_string()
+}
+
+fn format_description_line(line: &str) -> String {
+    if line.contains(" -n ") {
+        // %description -n subpackage -> 1个空格 + -n + 1个空格 + 包名
+        let parts: Vec<&str> = line.split_whitespace().collect();
+        if parts.len() >= 3 && parts[1] == "-n" {
+            return format!("%description -n {}", parts[2]);
+        }
+    } else {
+        // %description -> 4个空格
+        let rest = line.trim_start_matches("%description").trim_start();
+        if rest.is_empty() {
+            return "%description".to_string();
+        }
+        return format!("%description    {}", rest);
+    }
+    line.to_string()
+}
+
+fn format_source_patch_line(line: &str, content_start: usize) -> String {
+    if let Some(pos) = line.find(':') {
+        let prefix = &line[..pos + 1];
+        let rest = line[pos + 1..].trim_start();
+        let padding = content_start.saturating_sub(prefix.len());
+        format!("{}{}{}", prefix, " ".repeat(padding.max(1)), rest)
+    } else {
+        line.to_string()
+    }
+}
+
+fn apply_fixed_replacements(lines: Vec<String>, replacements: &[FixedReplacement]) -> (Vec<String>, usize) {
+    let mut result = Vec::new();
+    let mut count = 0;
+    
+    for line in lines {
+        let mut new_line = line.clone();
+        let trimmed = line.trim();
+        
+        for replacement in replacements {
+            // 特殊处理：如果是Release行且已经是标准格式，跳过
+            if trimmed.starts_with("Release:") && trimmed == "Release:        %autorelease" {
+                continue;
+            }
+            
+            if replacement.is_regex {
+                if let Ok(re) = Regex::new(&replacement.pattern) {
+                    if re.is_match(&new_line) {
+                        let replaced = re.replace(&new_line, &replacement.replace).to_string();
+                        if replaced != new_line {
+                            println!("{} {}", "原始行:".yellow(), new_line.trim());
+                            println!("{} {}", "修改为:".green(), replaced.trim());
+                            println!("---");
+                            count += 1;
+                            new_line = replaced;
+                        }
+                    }
+                }
+            } else if new_line.contains(&replacement.pattern) {
+                let replaced = new_line.replace(&replacement.pattern, &replacement.replace);
+                if replaced != new_line {
+                    println!("{} {}", "原始行:".yellow(), new_line.trim());
+                    println!("{} {}", "修改为:".green(), replaced.trim());
+                    println!("---");
+                    count += 1;
+                    new_line = replaced;
+                }
+            }
+        }
+        
+        result.push(new_line);
+    }
+    
+    (result, count)
+}
+
+fn apply_replacements(lines: Vec<String>, replacements: &[Replacement]) -> (Vec<String>, usize) {
+    let mut result = Vec::new();
+    let mut count = 0;
+    
+    for line in lines {
+        let mut new_line = line.clone();
+        
+        // 检查是否应该跳过这一行
+        let should_skip = |skip_lines: &[String]| {
+            skip_lines.iter().any(|pattern| line.trim().starts_with(pattern))
+        };
+        
+        for replacement in replacements {
+            if should_skip(&replacement.skip_lines) {
+                continue;
+            }
+            
+            if replacement.is_regex {
+                if let Ok(re) = Regex::new(&replacement.pattern) {
+                    if re.is_match(&new_line) {
+                        let replaced = re.replace_all(&new_line, &replacement.replace).to_string();
+                        if replaced != new_line {
+                            println!("{} {}", "原始行:".yellow(), new_line.trim());
+                            println!("{} {}", "修改为:".green(), replaced.trim());
+                            println!("---");
+                            count += 1;
+                            new_line = replaced;
+                        }
+                    }
+                }
+            } else if new_line.contains(&replacement.pattern) {
+                let replaced = new_line.replace(&replacement.pattern, &replacement.replace);
+                if replaced != new_line {
+                    println!("{} {}", "原始行:".yellow(), new_line.trim());
+                    println!("{} {}", "修改为:".green(), replaced.trim());
+                    println!("---");
+                    count += 1;
+                    new_line = replaced;
+                }
+            }
+        }
+        
+        result.push(new_line);
+    }
+    
+    (result, count)
+}
+

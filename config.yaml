@@ -1,0 +1,72 @@
+# spec 文件格式化和替换配置文件
+
+# 作者信息 - 用于 SPDX-FileContributor
+contributor: "yyjeqhc <1772413353@qq.com>"
+
+# 字符串替换规则
+replacements:
+  # 简单字符串替换
+  - pattern: "ninja-build"
+    replace: "ninja"
+    skip_lines: []
+    
+  - pattern: "qt6-rpm-macro"
+    replace: "qt6-macro"
+    skip_lines: []
+    
+  # 正则表达式替换 (qt6-qt* -> qt6-*)
+  - pattern: "qt6-qt([a-z]+)"
+    replace: "qt6-$1"
+    skip_lines: ["Provides:"]
+    is_regex: true
+    
+  - pattern: "_qt6_headerdir"
+    replace: "_qt6_includedir"
+    skip_lines: []
+    
+  - pattern: "_qt6_plugindir"
+    replace: "_qt6_pluginsdir"
+    skip_lines: []
+    
+  - pattern: "%{_qt6_libdir}/qt6/modules"
+    replace: "%{_qt6_datadir}/modules"
+    skip_lines: []
+
+# 删除规则 - 匹配到这些模式的行将被删除
+deletions:
+  - pattern: "^%ldconfig_scriptlets"
+    is_regex: true
+
+# 固定替换规则 - Release 行(完全替换)
+fixed_replacements:
+  - pattern: "^Release:.*$"
+    replace: "Release:        %autorelease"
+    is_regex: true
+
+# 格式化配置
+formatting:
+  # 对齐基准字段
+  align_base: "BuildSystem:"
+  # 基准字段后的空格数
+  base_spacing: 4
+  
+  # BuildOption 后的空格数
+  build_option_spacing: 2
+  
+  # 需要对齐的字段
+  align_fields:
+    - "Name:"
+    - "Version:"
+    - "Release:"
+    - "Summary:"
+    - "License:"
+    - "URL:"
+    - "Source0:"
+    - "BuildSystem:"
+    - "BuildRequires:"
+    - "Requires:"
+    - "Provides:"
+    - "BuildArch:"
+    
+  # Source/Patch 字段对齐
+  source_patch_align: true
