@@ -123,7 +123,11 @@ replacements:
   - pattern: "glib2-devel"
     replace: "glib-devel"
     skip_lines: []
-
+  # scopr限制替换区域，all是全局，不写默认是替换依赖。
+  - pattern: "test-replace"
+    replace: "all"
+    scope: "all"
+    skip_lines: []
 # 删除规则 - 匹配到这些模式的行将被删除
 deletions:
   - pattern: "^\\s*%?ldconfig_scriptlets"

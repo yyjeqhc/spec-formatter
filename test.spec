@@ -12,6 +12,7 @@ Name:  qt6-base
 Version:  6.10.1
 Release:    %autorelease
 Summary:                  Qt 6 core components
+test-replace
 Group: ccc
 License: LGPL-3.0-only OR GPL-3.0-only WITH Qt-GPL-exception-1.0
 URL:  https://www.qt.io
@@ -57,13 +58,13 @@ BuildRequires:  qt6-qtbase-private-devel
 BuildRequires:  qt6-qtbase-static >= %{version}
 BuildRequires:  qt6-qtdeclarative-devel >= %{version}
 BuildRequires:  qt6-qtdeclarative-static >= %{version}
-BuildRequires:  libzstd-devel
+BuildRequires:  libzstd-devel test-replace
 
 %description
 Qt Tools contains a set of applications to help with development.
 
 %package common
-Summary: Common files for %{name}
+Summary: Common files for %{name} test-replace
 BuildArch: noarch
 Group: aaa
 %description common
@@ -101,7 +102,7 @@ ldconfig_scriptlets install
 # install -m644 -p -D %{SOURCE1} %{buildroot}%{_qt6_datadir}/qtlogging.ini
 mkdir -p %{buildroot}%{_qt6_includedir}/{designer,iconengines,script,styles}
 mkdir -p %{buildroot}%{_sysconfdir}/xdg/QtProject
-
+test-replace
 mkdir -p %{buildroot}%{_libdir}/pkgconfig
 cat << EOF > %{buildroot}%{_libdir}/pkgconfig/Qt6.pc
 prefix=%{_qt6_prefix}
@@ -131,7 +132,7 @@ EOF
 %files
 %license LICENSES/GPL* LICENSES/LGPL*
 ldconfig_scriptlets files
-
+test-replace
 %dir %{_qt6_plugindir}/networkinformation/
 %dir %{_qt6_plugindir}/sqldrivers/
 %dir %{_qt6_headerdir}/QtTest/
