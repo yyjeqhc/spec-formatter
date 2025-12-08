@@ -245,11 +245,14 @@ fn process_spec_file(path: &Path, config: &Config) -> Result<usize, String> {
     // 7. 在 %description 前添加空行
     let formatted_lines = ensure_blank_before_description(formatted_lines);
     
-    // 8. 应用固定替换
+    // 6. 应用固定替换
     let (replaced_lines, fixed_count) = apply_fixed_replacements(formatted_lines, &config.fixed_replacements);
     
-    // 9. 应用字符串替换
-    let (final_lines, replace_count) = apply_replacements(replaced_lines, &config.replacements);
+    // 7. 拆分多依赖行（BuildRequires/Requires 等）
+    let split_lines = split_multi_dependency_lines(replaced_lines);
+    
+    // 8. 应用字符串替换
+    let (final_lines, replace_count) = apply_replacements(split_lines, &config.replacements);
     
     // 7. 组装最终内容
     let mut final_content = String::new();
@@ -573,6 +576,81 @@ fn apply_fixed_replacements(lines: Vec<String>, replacements: &[FixedReplacement
     }
     
     (result, count)
+}
+
+fn split_multi_dependency_lines(lines: Vec<String>) -> Vec<String> {
+    let mut result = Vec::new();
+    let dependency_fields = ["BuildRequires:", "Requires:", "Recommends:", "Suggests:", "Conflicts:", "Obsoletes:"];
+    
+    for line in lines {
+        let trimmed = line.trim();
+        let mut is_dependency = false;
+        let mut field_name = "";
+        
+        // 检查是否是依赖字段行
+        for field in &dependency_fields {
+            if trimmed.starts_with(field) {
+                is_dependency = true;
+                field_name = field;
+                break;
+            }
+        }
+        
+        if is_dependency {
+            // 提取字段后的内容
+            let content = trimmed[field_name.len()..].trim();
+            
+            // 如果内容包含多个空格分隔的包名，拆分它们
+            let parts: Vec<&str> = content.split_whitespace().collect();
+            
+            if parts.is_empty() {
+                // 空行，保持原样
+                result.push(line);
+            } else if parts.len() == 1 || content.contains(">=") || content.contains("<=") || content.contains("==") {
+                // 单个包或包含版本比较符，可能是完整的依赖声明
+                // 需要智能判断是否真的是多个包
+                let mut current_pkg = String::new();
+                let mut i = 0;
+                
+                while i < parts.len() {
+                    if current_pkg.is_empty() {
+                        current_pkg = parts[i].to_string();
+                    } else {
+                        // 检查是否是版本比较符
+                        if parts[i] == ">=" || parts[i] == "<=" || parts[i] == "==" || parts[i] == ">" || parts[i] == "<" {
+                            // 这是版本比较，继续累加
+                            current_pkg.push(' ');
+                            current_pkg.push_str(parts[i]);
+                            if i + 1 < parts.len() {
+                                current_pkg.push(' ');
+                                current_pkg.push_str(parts[i + 1]);
+                                i += 1;
+                            }
+                        } else {
+                            // 这是新的包名，输出之前的
+                            result.push(format!("{}  {}", field_name, current_pkg));
+                            current_pkg = parts[i].to_string();
+                        }
+                    }
+                    i += 1;
+                }
+                
+                // 输出最后一个
+                if !current_pkg.is_empty() {
+                    result.push(format!("{}  {}", field_name, current_pkg));
+                }
+            } else {
+                // 多个简单包名，直接拆分
+                for part in parts {
+                    result.push(format!("{}  {}", field_name, part));
+                }
+            }
+        } else {
+            result.push(line);
+        }
+    }
+    
+    result
 }
 
 fn apply_replacements(lines: Vec<String>, replacements: &[Replacement]) -> (Vec<String>, usize) {
