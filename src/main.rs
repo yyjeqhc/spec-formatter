@@ -45,10 +45,11 @@ struct Replacement {
     scope: String,  // "dependencies", "files", "all"
 }
 
+// 一般主要是替换***-devel为pkgconfig(xxx)
 fn default_scope() -> String {
     "dependencies".to_string()
 }
-
+// 正则匹配删除某行，或者非正则，包含字符串则删除某行
 #[derive(Debug, Deserialize, Serialize)]
 struct Deletion {
     pattern: String,
@@ -179,6 +180,7 @@ fn find_spec_files_recursive(dir: &Path) -> Vec<PathBuf> {
     files
 }
 
+// 优先使用命令行指定的配置文件，否则，就根据路径进行默认搜索
 fn load_config(config_path: Option<&Path>) -> Config {
     // 如果指定了配置文件路径，直接使用
     if let Some(path) = config_path {
@@ -260,44 +262,53 @@ fn process_spec_file(path: &Path, config: &Config) -> Result<usize, String> {
     // 2. 提取主体内容（去除头部和尾部）
     let body_lines = extract_body(&lines);
     
-    // 3. 分离头部定义区和脚本/文件区
+    // 3. 全局应用删除规则（在分离区域之前）
+    let (body_lines, deletion_count) = apply_deletions(body_lines, &config.deletions);
+    
+    // 4. 分离头部定义区和脚本/文件区
     let (header_section, script_section) = split_header_and_scripts(body_lines);
     
-    // 4. 只对头部区进行处理
-    // 4.1 替换所有Tab为4个空格
+    // 5. 只对头部区进行格式化处理
+    // 5.1 替换所有Tab为4个空格
     let header_section: Vec<String> = header_section.iter()
         .map(|line| line.replace('\t', "    "))
         .collect();
     
-    // 4.2 应用删除规则
-    let (header_section, deletion_count) = apply_deletions(header_section, &config.deletions);
-    
-    // 4.3 添加 RemoteAsset 标记（在 URL 和第一个 Source 之间）
+    // 5.2 添加 RemoteAsset 标记（在 URL 和第一个 Source 之间）
     let header_section = ensure_remote_asset(header_section);
     
-    // 4.4 格式化
+    // 5.3 格式化
     let header_section = format_lines(header_section, &config.formatting);
     
-    // 4.5 在 %description 前添加空行
+    // 5.4 在 %description 前添加空行
     let header_section = ensure_blank_before_description(header_section);
     
-    // 4.6 应用固定替换
+    // 5.5 应用固定替换
     let (header_section, fixed_count) = apply_fixed_replacements(header_section, &config.fixed_replacements);
     
-    // 4.7 拆分多依赖行（BuildRequires）
+    // 5.6 拆分多依赖行（BuildRequires）
     let header_section = split_multi_dependency_lines(header_section);
     
-    // 4.8 应用字符串替换到头部区（scope="dependencies" 或 "all"）
+    // 5.7 应用字符串替换到头部区（scope="dependencies" 或 "all"）
     let (header_section, header_replace_count) = apply_replacements_by_scope(header_section, &config.replacements, "header");
     
-    // 5. 对脚本区应用替换（scope="files" 或 "all"）
+    // 6. 对脚本区应用替换（scope="files" 或 "all"）
     let (script_section, script_replace_count) = apply_replacements_by_scope(script_section, &config.replacements, "script");
     
-    // 6. 合并头部区和脚本区
+    // 7. 合并头部区和脚本区
     let mut final_lines = header_section;
     final_lines.extend(script_section);
     
-    // 7. 组装最终内容
+    // 移除末尾的空行
+    while let Some(last) = final_lines.last() {
+        if last.trim().is_empty() {
+            final_lines.pop();
+        } else {
+            break;
+        }
+    }
+    
+    // 8. 组装最终内容
     let mut final_content = String::new();
     
     // 添加头部
@@ -310,7 +321,7 @@ fn process_spec_file(path: &Path, config: &Config) -> Result<usize, String> {
         final_content.push('\n');
     }
     
-    // 添加尾部
+    // 添加尾部（%changelog 前固定一个空行）
     final_content.push('\n');
     final_content.push_str(FOOTER_TEMPLATE);
     
@@ -808,11 +819,11 @@ fn apply_replacements_by_scope(lines: Vec<String>, replacements: &[Replacement],
     for line in lines {
         let trimmed = line.trim();
         
-        // 检测是否进入 %files 区段
+        // 检测是否进入或退出 %files 区段
         if trimmed.starts_with("%files") {
             in_files_section = true;
-        } else if in_files_section && trimmed.starts_with("%") && !trimmed.starts_with("%{") {
-            // 遇到其他 % 区段，退出 %files
+        } else if in_files_section && trimmed.starts_with("%") && !trimmed.starts_with("%{") && !trimmed.starts_with("%license") && !trimmed.starts_with("%dir") && !trimmed.starts_with("%doc") {
+            // 遇到其他 % 区段（不是 %files 相关指令），退出 %files
             in_files_section = false;
         }
         

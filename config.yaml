@@ -126,8 +126,10 @@ replacements:
 
 # 删除规则 - 匹配到这些模式的行将被删除
 deletions:
-  - pattern: "^%ldconfig_scriptlets"
+  - pattern: "^\\s*%?ldconfig_scriptlets"
     is_regex: true
+  - pattern: "Group:"
+    is_regex: false
 
 # 固定替换规则 - Release 行(完全替换)
 fixed_replacements:

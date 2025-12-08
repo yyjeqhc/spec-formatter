@@ -1,9 +1,3 @@
-# SPDX-FileCopyrightText: (C) 2025 Institute of Software, Chinese Academy of Sciences (ISCAS)
-# SPDX-FileCopyrightText: (C) 2025 openRuyi Project Contributors
-# SPDX-FileContributor: yyjeqhc <1772413353@qq.com>
-#
-# SPDX-License-Identifier: MulanPSL-2.0
-
 %define real_version 6.10.1
 %define short_version 6.10
 %define tar_name qtbase-everywhere-src
@@ -14,87 +8,76 @@
 %bcond postgresql 0
 %bcond tests 0
 
-Name:           qt6-base
-Version:        6.10.1
-Release:        %autorelease
-Summary:        Qt 6 core components
-License:        LGPL-3.0-only OR GPL-3.0-only WITH Qt-GPL-exception-1.0
-URL:            https://www.qt.io
-#!RemoteAsset
+Name:  qt6-base
+Version:  6.10.1
+Release:    %autorelease
+Summary:                  Qt 6 core components
+Group: ccc
+License: LGPL-3.0-only OR GPL-3.0-only WITH Qt-GPL-exception-1.0
+URL:  https://www.qt.io
 Source0:        https://download.qt.io/official_releases/qt/%{short_version}/%{real_version}%{tar_suffix}/submodules/%{tar_name}-%{real_version}%{tar_suffix}.tar.xz
-BuildSystem:    cmake
-Source6:        10-qt6-check-opengl2.sh
-Source10:       macros.qt6-qtbase
-Source20:       assistant.desktop
-Source21:       designer.desktop
-Source22:       linguist.desktop
-Source23:       qdbusviewer.desktop
-Source31:       io.qt.Designer.metainfo.xml
-Source32:       io.qt.Linguist.metainfo.xml
-Source33:       io.qt.qdbusviewer.metainfo.xml
-Patch1:         qtbase-CMake-Install-objects-files-into-ARCHDATADIR.patch
-Patch2:         qtbase-use-only-major-minor-for-private-api-tag.patch
+Source6:                   10-qt6-check-opengl2.sh
+Source10: macros.qt6-qtbase
+Source20: assistant.desktop
+Source21: designer.desktop
+BuildSystem: cmake
+Patch1:  qtbase-CMake-Install-objects-files-into-ARCHDATADIR.patch
 ldconfig_scriptlets header 
-Patch50:        qtbase-version-check.patch
+Patch50: qtbase-version-check.patch
  
-Patch51:        qtbase-moc-macros.patch
+Patch51: qtbase-moc-macros.patch
  
-Patch54:        qtbase-cxxflag.patch
+Patch54: qtbase-cxxflag.patch
  
-Patch56:        qtbase-mysql.patch
+Patch56: qtbase-mysql.patch
  
-Patch58:        qtbase-libglvnd.patch
+Patch58: qtbase-libglvnd.patch
 
-BuildOption(conf):  -DINSTALL_ARCHDATADIR=%{_qt6_archdatadir}
-BuildOption(conf):  -DINSTALL_BINDIR=%{_qt6_bindir}
-BuildOption(conf):  -DINSTALL_DATADIR=%{_qt6_datadir}
-BuildOption(build):  -DINSTALL_DESCRIPTIONSDIR=%{_qt6_descriptionsdir}
-BuildOption(build):  -DINSTALL_DOCDIR=%{_qt6_docdir}
+BuildOption(conf):          -DINSTALL_ARCHDATADIR=%{_qt6_archdatadir}
+BuildOption(conf): -DINSTALL_BINDIR=%{_qt6_bindir}
+BuildOption(conf):           -DINSTALL_DATADIR=%{_qt6_datadir}
+BuildOption(build):-DINSTALL_DESCRIPTIONSDIR=%{_qt6_descriptionsdir}
+BuildOption(build):     -DINSTALL_DOCDIR=%{_qt6_docdir}
 BuildOption(build):  -DINSTALL_EXAMPLESDIR=%{_qt6_examplesdir}
-BuildOption(install):  -DINSTALL_INCLUDEDIR=%{_qt6_headerdir}
+BuildOption(install): -DINSTALL_INCLUDEDIR=%{_qt6_headerdir}
 BuildOption(install):  -DINSTALL_LIBDIR=%{_qt6_libdir}
 BuildOption(install):  -DINSTALL_LIBEXECDIR=%{_qt6_libexecdir}
-BuildOption(prep):  -DINSTALL_MKSPECSDIR=%{_qt6_mkspecsdir}
-BuildOption(prep):  -DINSTALL_PLUGINSDIR=%{_qt6_includedir}
-BuildOption(prep):  -DINSTALL_QMLDIR=%{_qt6_qmldir}
+BuildOption(prep):           -DINSTALL_MKSPECSDIR=%{_qt6_mkspecsdir}
+BuildOption(prep):          -DINSTALL_PLUGINSDIR=%{_qt6_includedir}
+BuildOption(prep):-DINSTALL_QMLDIR=%{_qt6_qmldir}
 
 
 BuildRequires:  cmake
 BuildRequires:  gcc-c++
-BuildRequires:  ninja
-BuildRequires:  gcc-c++
+BuildRequires:     ninja-build gcc-c++ desktop-file-utils qt6-qtbase-devel >= %{version} qt6-qtbase-private-devel qt6-qtdeclarative-static >= %{version}
+BuildRequires:  qt6-rpm-macros
 BuildRequires:  desktop-file-utils
-BuildRequires:  pkgconfig(Qt6) >= %{version}
-BuildRequires:  qt6-base-private-devel
-BuildRequires:  qt6-declarative-static >= %{version}
-BuildRequires:  qt6-macros
-BuildRequires:  desktop-file-utils
-BuildRequires:  pkgconfig(Qt6) >= %{version}
-BuildRequires:  qt6-base-private-devel
-BuildRequires:  qt6-base-static >= %{version}
-BuildRequires:  qt6-declarative-devel >= %{version}
-BuildRequires:  qt6-declarative-static >= %{version}
+BuildRequires:  qt6-qtbase-devel >= %{version}
+BuildRequires:  qt6-qtbase-private-devel
+BuildRequires:  qt6-qtbase-static >= %{version}
+BuildRequires:  qt6-qtdeclarative-devel >= %{version}
+BuildRequires:  qt6-qtdeclarative-static >= %{version}
 BuildRequires:  libzstd-devel
 
 %description
 Qt Tools contains a set of applications to help with development.
 
-%package        common
-Summary:        Common files for %{name}
-BuildArch:      noarch
-
-%description    common
+%package common
+Summary: Common files for %{name}
+BuildArch: noarch
+Group: aaa
+%description common
 Common files for %{name}.
 
-%package        devel
-Summary:        Development files for %{name}
-Requires:       %{name} = %{version}-%{release}
-Requires:       %{name}-libs-designer = %{version}-%{release}
-Requires:       %{name}-libs-designercomponents = %{version}-%{release}
-Requires:       %{name}-libs-help = %{version}-%{release}
-Requires:       pkgconfig(Qt6)
-
-%description    devel
+%package devel
+Summary: Development files for %{name}
+Requires:                            %{name} = %{version}-%{release}
+Requires:           %{name}-libs-designer = %{version}-%{release}
+Requires: %{name}-libs-designercomponents = %{version}-%{release}
+Requires: %{name}-libs-help = %{version}-%{release}
+Requires: qt6-qtbase-devel
+Group: bbb
+%description devel
 Development files for %{name}.
 
 %description
@@ -151,26 +134,30 @@ ldconfig_scriptlets files
 
 %dir %{_qt6_plugindir}/networkinformation/
 %dir %{_qt6_plugindir}/sqldrivers/
-%dir %{_qt6_plugindir}/tls/
+%dir %{_qt6_headerdir}/QtTest/
+%dir %{_qt6_libdir}/qt6/modules/b
+%dir %{_qt6_libdir}/qt6/modules/a
+%dir %{_qt6_headerdir}/QtXml/
+%dir %{_qt6_includedir}/sqldrivers/libqsqlite.so
+%dir %dir %{_qt6_plugindir}/tls/
 %{_qt6_includedir}/networkinformation/libqglib.so
 %{_qt6_includedir}/networkinformation/libqnetworkmanager.so
 %{_qt6_includedir}/sqldrivers/libqsqlite.so
-%{_qt6_includedir}/tls/libqcertonlybackend.so
-%{_qt6_includedir}/tls/libqopensslbackend.so
 %{_bindir}/qtpaths*
+
 %{_qt6_bindir}/qtpaths*
+%{_qt6_libdir}/qt6/modules/b
+
+%{_qt6_libdir}/qt6/modules/a
 
 %files devel
 %{_qt6_libexecdir}/*
-%{_qt6_includedir}/QtConcurrent/
-%{_qt6_includedir}/QtCore/
-%{_qt6_includedir}/QtTest/
-%{_qt6_includedir}/QtXml/
-%{_qt6_includedir}/*
+%{_qt6_headerdir}/QtTest/
+%{_qt6_libdir}/qt6/modules/b
+%{_qt6_libdir}/qt6/modules/a
+%{_qt6_headerdir}/QtXml/
+%{_qt6_includedir}/sqldrivers/libqsqlite.so
+%{_qt6_headerdir}/*
 %{_qt6_libdir}/cmake/*
-%{_qt6_includedir}/networkinformation/libqglib.so
 
 ldconfig_scriptlets last
-
-%changelog
-%{?autochangelog}
