@@ -41,6 +41,12 @@ struct Replacement {
     skip_lines: Vec<String>,
     #[serde(default)]
     is_regex: bool,
+    #[serde(default = "default_scope")]
+    scope: String,  // "dependencies", "files", "all"
+}
+
+fn default_scope() -> String {
+    "dependencies".to_string()
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -254,31 +260,42 @@ fn process_spec_file(path: &Path, config: &Config) -> Result<usize, String> {
     // 2. 提取主体内容（去除头部和尾部）
     let body_lines = extract_body(&lines);
     
-    // 3. 替换所有Tab为4个空格
-    let body_lines: Vec<String> = body_lines.iter()
+    // 3. 分离头部定义区和脚本/文件区
+    let (header_section, script_section) = split_header_and_scripts(body_lines);
+    
+    // 4. 只对头部区进行处理
+    // 4.1 替换所有Tab为4个空格
+    let header_section: Vec<String> = header_section.iter()
         .map(|line| line.replace('\t', "    "))
         .collect();
     
-    // 4. 应用删除规则
-    let (body_lines, deletion_count) = apply_deletions(body_lines, &config.deletions);
+    // 4.2 应用删除规则
+    let (header_section, deletion_count) = apply_deletions(header_section, &config.deletions);
     
-    // 5. 添加 RemoteAsset 标记（在 URL 和第一个 Source 之间）
-    let body_lines = ensure_remote_asset(body_lines);
+    // 4.3 添加 RemoteAsset 标记（在 URL 和第一个 Source 之间）
+    let header_section = ensure_remote_asset(header_section);
     
-    // 6. 格式化
-    let formatted_lines = format_lines(body_lines, &config.formatting);
+    // 4.4 格式化
+    let header_section = format_lines(header_section, &config.formatting);
     
-    // 7. 在 %description 前添加空行
-    let formatted_lines = ensure_blank_before_description(formatted_lines);
+    // 4.5 在 %description 前添加空行
+    let header_section = ensure_blank_before_description(header_section);
     
-    // 6. 应用固定替换
-    let (replaced_lines, fixed_count) = apply_fixed_replacements(formatted_lines, &config.fixed_replacements);
+    // 4.6 应用固定替换
+    let (header_section, fixed_count) = apply_fixed_replacements(header_section, &config.fixed_replacements);
     
-    // 7. 拆分多依赖行（BuildRequires/Requires 等）
-    let split_lines = split_multi_dependency_lines(replaced_lines);
+    // 4.7 拆分多依赖行（BuildRequires）
+    let header_section = split_multi_dependency_lines(header_section);
     
-    // 8. 应用字符串替换
-    let (final_lines, replace_count) = apply_replacements(split_lines, &config.replacements);
+    // 4.8 应用字符串替换到头部区（scope="dependencies" 或 "all"）
+    let (header_section, header_replace_count) = apply_replacements_by_scope(header_section, &config.replacements, "header");
+    
+    // 5. 对脚本区应用替换（scope="files" 或 "all"）
+    let (script_section, script_replace_count) = apply_replacements_by_scope(script_section, &config.replacements, "script");
+    
+    // 6. 合并头部区和脚本区
+    let mut final_lines = header_section;
+    final_lines.extend(script_section);
     
     // 7. 组装最终内容
     let mut final_content = String::new();
@@ -301,7 +318,7 @@ fn process_spec_file(path: &Path, config: &Config) -> Result<usize, String> {
     fs::write(path, final_content)
         .map_err(|e| format!("写入文件失败: {}", e))?;
     
-    Ok(deletion_count + fixed_count + replace_count)
+    Ok(deletion_count + fixed_count + header_replace_count + script_replace_count)
 }
 
 fn extract_contributor(lines: &[String], default_contributor: &str) -> String {
@@ -349,16 +366,37 @@ fn extract_body(lines: &[String]) -> Vec<String> {
         }
     }
     
-    // 移除末尾的空行
-    while let Some(last) = body.last() {
-        if last.trim().is_empty() {
-            body.pop();
-        } else {
+    body
+}
+
+// 分离头部定义区（需格式化）和脚本/文件区（不格式化）
+// 头部区：从开始到最后一个 %description 的内容结束
+// 脚本区：%prep、%build、%install、%check、%files 等及其内容
+fn split_header_and_scripts(lines: Vec<String>) -> (Vec<String>, Vec<String>) {
+    let mut header = Vec::new();
+    let mut scripts = Vec::new();
+    let mut last_description_end = None;
+    
+    // 找到最后一个 %description 后的第一个脚本区段
+    for (i, line) in lines.iter().enumerate() {
+        let trimmed = line.trim();
+        if trimmed.starts_with("%prep") || trimmed.starts_with("%build") || 
+           trimmed.starts_with("%install") || trimmed.starts_with("%check") || 
+           trimmed.starts_with("%files") {
+            last_description_end = Some(i);
             break;
         }
     }
     
-    body
+    if let Some(split_index) = last_description_end {
+        header = lines[..split_index].to_vec();
+        scripts = lines[split_index..].to_vec();
+    } else {
+        // 如果没有脚本区，全部是头部
+        header = lines;
+    }
+    
+    (header, scripts)
 }
 
 fn ensure_blank_before_description(lines: Vec<String>) -> Vec<String> {
@@ -466,8 +504,39 @@ fn format_lines(lines: Vec<String>, config: &FormattingConfig) -> Vec<String> {
     // 固定的内容开始列（第16列，即字段名+冒号+空格后的位置）
     const CONTENT_START_COLUMN: usize = 16;
     
+    // HERE 文档标记追踪
+    let mut in_heredoc = false;
+    let mut heredoc_delimiter = String::new();
+    
     for line in lines {
         let trimmed = line.trim();
+        
+        // 检查 HERE 文档开始 (cat << EOF 或 cat <<EOF)
+        if !in_heredoc && trimmed.contains("<<") {
+            if let Some(pos) = trimmed.find("<<") {
+                let after = &trimmed[pos + 2..].trim();
+                // 提取分隔符（通常是 EOF, 'EOF', "EOF" 等）
+                let delimiter = after.split_whitespace().next().unwrap_or("EOF")
+                    .trim_matches(|c| c == '\'' || c == '"');
+                if !delimiter.is_empty() {
+                    in_heredoc = true;
+                    heredoc_delimiter = delimiter.to_string();
+                    result.push(line.clone());
+                    continue;
+                }
+            }
+        }
+        
+        // 检查 HERE 文档结束
+        if in_heredoc {
+            if trimmed == heredoc_delimiter {
+                in_heredoc = false;
+                heredoc_delimiter.clear();
+            }
+            // HERE 文档内的内容保持原样，不格式化
+            result.push(line.clone());
+            continue;
+        }
         
         // 格式化主要字段（包括 BuildSystem）- 内容固定从第16列开始
         let formatted = if trimmed.starts_with(&config.align_base) {
@@ -728,3 +797,85 @@ fn apply_replacements(lines: Vec<String>, replacements: &[Replacement]) -> (Vec<
     (result, count)
 }
 
+// 根据区域和 scope 应用替换
+// region: "header" (头部定义区) 或 "script" (脚本/文件区)
+// scope: "dependencies" (只替换依赖行), "files" (只替换%files区), "all" (所有行)
+fn apply_replacements_by_scope(lines: Vec<String>, replacements: &[Replacement], region: &str) -> (Vec<String>, usize) {
+    let mut result = Vec::new();
+    let mut count = 0;
+    let mut in_files_section = false;
+    
+    for line in lines {
+        let trimmed = line.trim();
+        
+        // 检测是否进入 %files 区段
+        if trimmed.starts_with("%files") {
+            in_files_section = true;
+        } else if in_files_section && trimmed.starts_with("%") && !trimmed.starts_with("%{") {
+            // 遇到其他 % 区段，退出 %files
+            in_files_section = false;
+        }
+        
+        let mut new_line = line.clone();
+        
+        // 检查是否应该跳过这一行
+        let should_skip = |skip_lines: &[String]| {
+            skip_lines.iter().any(|pattern| trimmed.starts_with(pattern))
+        };
+        
+        for replacement in replacements {
+            if should_skip(&replacement.skip_lines) {
+                continue;
+            }
+            
+            // 根据 scope 和当前上下文判断是否应该应用此替换
+            let should_apply = match replacement.scope.as_str() {
+                "dependencies" => {
+                    // 只在头部区的依赖行应用
+                    region == "header" && (trimmed.starts_with("BuildRequires:") || trimmed.starts_with("Requires:"))
+                },
+                "files" => {
+                    // 只在脚本区的 %files 区段应用
+                    region == "script" && in_files_section
+                },
+                "all" => {
+                    // 在所有区域应用（但可以通过 skip_lines 排除特定行）
+                    true
+                },
+                _ => false,
+            };
+            
+            if !should_apply {
+                continue;
+            }
+            
+            if replacement.is_regex {
+                if let Ok(re) = Regex::new(&replacement.pattern) {
+                    if re.is_match(&new_line) {
+                        let replaced = re.replace_all(&new_line, &replacement.replace).to_string();
+                        if replaced != new_line {
+                            println!("{} {}", "原始行:".yellow(), new_line.trim());
+                            println!("{} {}", "修改为:".green(), replaced.trim());
+                            println!("---");
+                            count += 1;
+                            new_line = replaced;
+                        }
+                    }
+                }
+            } else if new_line.contains(&replacement.pattern) {
+                let replaced = new_line.replace(&replacement.pattern, &replacement.replace);
+                if replaced != new_line {
+                    println!("{} {}", "原始行:".yellow(), new_line.trim());
+                    println!("{} {}", "修改为:".green(), replaced.trim());
+                    println!("---");
+                    count += 1;
+                    new_line = replaced;
+                }
+            }
+        }
+        
+        result.push(new_line);
+    }
+    
+    (result, count)
+}

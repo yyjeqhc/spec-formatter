@@ -5,6 +5,7 @@ contributor: "yyjeqhc <1772413353@qq.com>"
 
 # 字符串替换规则
 replacements:
+  # === 依赖包替换（默认只在 BuildRequires/Requires 行生效） ===
   # 简单字符串替换
   - pattern: "ninja-build"
     replace: "ninja"
@@ -20,18 +21,23 @@ replacements:
     skip_lines: ["Provides:"]
     is_regex: true
     
+  # === 文件路径替换（只在 %files 区段生效） ===
   - pattern: "_qt6_headerdir"
     replace: "_qt6_includedir"
     skip_lines: []
+    scope: "files"
     
   - pattern: "_qt6_plugindir"
     replace: "_qt6_pluginsdir"
     skip_lines: []
+    scope: "files"
     
   - pattern: "%{_qt6_libdir}/qt6/modules"
     replace: "%{_qt6_datadir}/modules"
     skip_lines: []
-  # devel替换为pkgconfig
+    scope: "files"
+    
+  # === devel包替换为pkgconfig（依赖行，省略scope默认为dependencies） ===
   - pattern: "fmt-devel"
     replace: "pkgconfig(fmt)"
     skip_lines: []
@@ -104,6 +110,18 @@ replacements:
     skip_lines: []
   - pattern: "libX11-devel"
     replace: "pkgconfig(x11)"
+    skip_lines: []
+  - pattern: "libselinux-devel"
+    replace: "pkgconfig(libselinux)"
+    skip_lines: []
+  - pattern: "libsepol-devel "
+    replace: "pkgconfig(libsepol)"
+    skip_lines: []
+  - pattern: "libxcrypt-devel"
+    replace: "pkgconfig(libxcrypt)"
+    skip_lines: []
+  - pattern: "glib2-devel"
+    replace: "glib-devel"
     skip_lines: []
 
 # 删除规则 - 匹配到这些模式的行将被删除
