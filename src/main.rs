@@ -1,9 +1,24 @@
+use clap::Parser;
 use colored::*;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process;
+
+/// Spec file formatter
+#[derive(Parser, Debug)]
+#[command(name = "spec-formatter")]
+#[command(author, version, about, long_about = None)]
+struct Cli {
+    /// Path to config file
+    #[arg(short, long, value_name = "FILE")]
+    config: Option<PathBuf>,
+
+    /// Spec files or directories to process
+    #[arg(value_name = "PATHS")]
+    targets: Vec<PathBuf>,
+}
 
 #[derive(Debug, Deserialize, Serialize)]
 struct Config {
@@ -64,33 +79,31 @@ const FOOTER_TEMPLATE: &str = "%changelog
 ";
 
 fn main() {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let cli = Cli::parse();
     
-    let spec_files = if args.is_empty() {
+    let spec_files = if cli.targets.is_empty() {
         // 没有参数，处理当前目录下的所有 spec 文件
         find_spec_files_in_dir(&std::env::current_dir().expect("无法获取当前目录"))
     } else {
         // 有参数，处理指定的文件或目录
         let mut files = Vec::new();
-        for arg in args {
-            let path = Path::new(&arg);
-            
-            if !path.exists() {
-                eprintln!("{}", format!("✗ 路径不存在: {}", arg).red());
+        for target in &cli.targets {
+            if !target.exists() {
+                eprintln!("{}", format!("✗ 路径不存在: {}", target.display()).red());
                 process::exit(1);
             }
             
-            if path.is_file() {
+            if target.is_file() {
                 // 检查是否是 spec 文件
-                if path.extension().and_then(|s| s.to_str()) == Some("spec") {
-                    files.push(path.to_path_buf());
+                if target.extension().and_then(|s| s.to_str()) == Some("spec") {
+                    files.push(target.clone());
                 } else {
-                    eprintln!("{}", format!("✗ 不是 spec 文件: {}", arg).red());
+                    eprintln!("{}", format!("✗ 不是 spec 文件: {}", target.display()).red());
                     process::exit(1);
                 }
-            } else if path.is_dir() {
+            } else if target.is_dir() {
                 // 递归查找目录下的所有 spec 文件
-                files.extend(find_spec_files_recursive(path));
+                files.extend(find_spec_files_recursive(target));
             }
         }
         files
@@ -101,8 +114,8 @@ fn main() {
         process::exit(0);
     }
     
-    // 加载配置文件
-    let config = load_config();
+    // 加载配置文件（如果指定了配置路径则使用，否则自动搜索）
+    let config = load_config(cli.config.as_deref());
     
     // 处理每个 spec 文件
     for spec_file in spec_files {
@@ -160,7 +173,20 @@ fn find_spec_files_recursive(dir: &Path) -> Vec<PathBuf> {
     files
 }
 
-fn load_config() -> Config {
+fn load_config(config_path: Option<&Path>) -> Config {
+    // 如果指定了配置文件路径，直接使用
+    if let Some(path) = config_path {
+        if !path.exists() {
+            eprintln!("{}", format!("✗ 配置文件不存在: {}", path.display()).red());
+            process::exit(1);
+        }
+        let content = fs::read_to_string(path)
+            .expect(&format!("无法读取配置文件: {}", path.display()));
+        return serde_yaml::from_str(&content)
+            .expect(&format!("无法解析配置文件: {}", path.display()));
+    }
+    
+    // 否则，按优先级搜索配置文件
     // 获取可执行文件所在目录
     let exe_dir = std::env::current_exe()
         .ok()
@@ -580,7 +606,8 @@ fn apply_fixed_replacements(lines: Vec<String>, replacements: &[FixedReplacement
 
 fn split_multi_dependency_lines(lines: Vec<String>) -> Vec<String> {
     let mut result = Vec::new();
-    let dependency_fields = ["BuildRequires:", "Requires:", "Recommends:", "Suggests:", "Conflicts:", "Obsoletes:"];
+    // 只有 BuildRequires 需要拆分多个依赖，其他字段（Requires/Recommends等）通常是单个包加版本约束
+    let dependency_fields = ["BuildRequires:"];
     
     for line in lines {
         let trimmed = line.trim();
