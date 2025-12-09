@@ -140,6 +140,9 @@ fixed_replacements:
   - pattern: "^Release:.*$"
     replace: "Release:        %autorelease"
     is_regex: true
+  - pattern: "^%changelog.*$"
+    replace: "%{?autochangelog}"
+    is_regex: true
 
 # 格式化配置
 formatting:
