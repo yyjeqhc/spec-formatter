@@ -828,59 +828,98 @@ fn apply_replacements_by_scope(lines: Vec<String>, replacements: &[Replacement],
         }
         
         let mut new_line = line.clone();
+        let mut changed = true;
         
-        // 检查是否应该跳过这一行
-        let should_skip = |skip_lines: &[String]| {
-            skip_lines.iter().any(|pattern| trimmed.starts_with(pattern))
-        };
-        
-        for replacement in replacements {
-            if should_skip(&replacement.skip_lines) {
-                continue;
-            }
+        // 持续应用替换，直到没有更多替换发生（支持链式替换）
+        while changed {
+            changed = false;
+            let current_trimmed = new_line.trim();
             
-            // 根据 scope 和当前上下文判断是否应该应用此替换
-            let should_apply = match replacement.scope.as_str() {
-                "dependencies" => {
-                    // 只在头部区的依赖行应用
-                    region == "header" && (trimmed.starts_with("BuildRequires:") || trimmed.starts_with("Requires:"))
-                },
-                "files" => {
-                    // 只在脚本区的 %files 区段应用
-                    region == "script" && in_files_section
-                },
-                "all" => {
-                    // 在所有区域应用（但可以通过 skip_lines 排除特定行）
-                    true
-                },
-                _ => false,
+            // 检查是否应该跳过这一行
+            let should_skip = |skip_lines: &[String]| {
+                skip_lines.iter().any(|pattern| current_trimmed.starts_with(pattern))
             };
             
-            if !should_apply {
-                continue;
-            }
-            
-            if replacement.is_regex {
-                if let Ok(re) = Regex::new(&replacement.pattern) {
-                    if re.is_match(&new_line) {
-                        let replaced = re.replace_all(&new_line, &replacement.replace).to_string();
-                        if replaced != new_line {
-                            println!("{} {}", "原始行:".yellow(), new_line.trim());
-                            println!("{} {}", "修改为:".green(), replaced.trim());
-                            println!("---");
-                            count += 1;
-                            new_line = replaced;
+            for replacement in replacements {
+                if should_skip(&replacement.skip_lines) {
+                    continue;
+                }
+                
+                // 根据 scope 和当前上下文判断是否应该应用此替换
+                let should_apply = match replacement.scope.as_str() {
+                    "dependencies" => {
+                        // 只在头部区的依赖行应用（使用当前的内容判断）
+                        region == "header" && (current_trimmed.starts_with("BuildRequires:") || current_trimmed.starts_with("Requires:"))
+                    },
+                    "files" => {
+                        // 只在脚本区的 %files 区段应用
+                        region == "script" && in_files_section
+                    },
+                    "all" => {
+                        // 在所有区域应用（但可以通过 skip_lines 排除特定行）
+                        true
+                    },
+                    _ => false,
+                };
+                
+                if !should_apply {
+                    continue;
+                }
+                
+                if replacement.is_regex {
+                    if let Ok(re) = Regex::new(&replacement.pattern) {
+                        if re.is_match(&new_line) {
+                            let replaced = re.replace_all(&new_line, &replacement.replace).to_string();
+                            if replaced != new_line {
+                                println!("{} {}", "原始行:".yellow(), new_line.trim());
+                                println!("{} {}", "修改为:".green(), replaced.trim());
+                                println!("---");
+                                count += 1;
+                                new_line = replaced;
+                                changed = true;
+                                break; // 重新开始遍历所有规则
+                            }
                         }
                     }
-                }
-            } else if new_line.contains(&replacement.pattern) {
-                let replaced = new_line.replace(&replacement.pattern, &replacement.replace);
-                if replaced != new_line {
-                    println!("{} {}", "原始行:".yellow(), new_line.trim());
-                    println!("{} {}", "修改为:".green(), replaced.trim());
-                    println!("---");
-                    count += 1;
-                    new_line = replaced;
+                } else {
+                    // 对于 dependencies scope，使用精确匹配
+                    let replaced = if replacement.scope == "dependencies" {
+                        // 对于依赖项，需要确保包名是完整的，不是其他包名的前缀
+                        // 例如：zlib-devel 不应该匹配 zlib-devel-static
+                        let pattern_str = regex::escape(&replacement.pattern);
+                        // 使用正则匹配，确保后面跟的是空格、比较符或行尾，而不是连字符
+                        let full_pattern = format!(r"{}\b", pattern_str);
+                        if let Ok(re) = Regex::new(&full_pattern) {
+                            // 但还要排除后面紧跟连字符的情况
+                            let check_pattern = format!(r"{}-", pattern_str);
+                            if let Ok(check_re) = Regex::new(&check_pattern) {
+                                if check_re.is_match(&new_line) {
+                                    // 如果匹配到 "pattern-"，说明这是更长包名的一部分，不替换
+                                    new_line.clone()
+                                } else {
+                                    // 否则进行替换
+                                    re.replace_all(&new_line, &replacement.replace).to_string()
+                                }
+                            } else {
+                                new_line.clone()
+                            }
+                        } else {
+                            new_line.clone()
+                        }
+                    } else {
+                        // 其他 scope 使用普通字符串替换
+                        new_line.replace(&replacement.pattern, &replacement.replace)
+                    };
+                    
+                    if replaced != new_line {
+                        println!("{} {}", "原始行:".yellow(), new_line.trim());
+                        println!("{} {}", "修改为:".green(), replaced.trim());
+                        println!("---");
+                        count += 1;
+                        new_line = replaced;
+                        changed = true;
+                        break; // 重新开始遍历所有规则
+                    }
                 }
             }
         }

@@ -50,7 +50,7 @@ BuildOption(prep):-DINSTALL_QMLDIR=%{_qt6_qmldir}
 
 BuildRequires:  cmake
 BuildRequires:  gcc-c++
-BuildRequires:     ninja-build gcc-c++ desktop-file-utils qt6-qtbase-devel >= %{version} qt6-qtbase-private-devel qt6-qtdeclarative-static >= %{version}
+BuildRequires:     ninja-build gcc-c++ desktop-file-utils qt6-qtbase-devel >= %{version} qt6-qtbase-private-devel qt6-qtdeclarative-static >= %{version} zlib-devel-static
 BuildRequires:  qt6-rpm-macros
 BuildRequires:  desktop-file-utils
 BuildRequires:  qt6-qtbase-devel >= %{version}
