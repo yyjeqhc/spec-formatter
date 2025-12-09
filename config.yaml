@@ -123,7 +123,50 @@ replacements:
   - pattern: "glib2-devel"
     replace: "glib-devel"
     skip_lines: []
-  # scopr限制替换区域，all是全局，不写默认是替换依赖。
+  - pattern: "qt6-shadertools-devel"
+    replace: "pkgconfig(Qt6ShaderTools)"
+    skip_lines: []
+  - pattern: "qt6-svg-devel"
+    replace: "pkgconfig(Qt6Svg)"
+    skip_lines: []
+  - pattern: "glib2-devel"
+    replace: "pkgconfig(glib-2.0)"
+    skip_lines: []
+  - pattern: "glib-devel"
+    replace: "pkgconfig(glib-2.0)"
+    skip_lines: []
+  - pattern: "qt6-websockets-devel"
+    replace: "pkgconfig(Qt6WebSockets)"
+    skip_lines: []
+  - pattern: "qt6-serialport-devel"
+    replace: "pkgconfig(Qt6SerialPort)"
+    skip_lines: []
+  - pattern: "qt6-serialbus-devel"
+    replace: "pkgconfig(Qt6SerialBus)"
+    skip_lines: []
+  - pattern: "qt6-httpserver-devel"
+    replace: "pkgconfig(Qt6HttpServer)"
+    skip_lines: []
+  - pattern: "hunspell-devel"
+    replace: "pkgconfig(hunspell)"
+    skip_lines: []
+  - pattern: "qt6-webchannel-devel"
+    replace: "pkgconfig(Qt6WebChannel)"
+    skip_lines: []
+  - pattern: "qt6-virtualkeyboard-devel"
+    replace: "pkgconfig(Qt6VirtualKeyboard)"
+    skip_lines: []
+  - pattern: "qt6-sensors-devel"
+    replace: "pkgconfig(Qt6Sensors)"
+    skip_lines: []
+  - pattern: "qt6-scxml-devel"
+    replace: "pkgconfig(Qt6Scxml)"
+    skip_lines: []
+  - pattern: "qt6-remoteobjects-devel"
+    replace: "pkgconfig(Qt6RemoteObjects)"
+    skip_lines: []
+  
+  # scope限制替换区域，all是全局，不写默认是替换依赖。
   - pattern: "test-replace"
     replace: "all"
     scope: "all"
