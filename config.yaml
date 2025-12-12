@@ -36,6 +36,11 @@ replacements:
     replace: "%{_qt6_datadir}/modules"
     skip_lines: []
     scope: "files"
+
+  - pattern: "/usr/lib/udev/rules.d"
+    replace: "%{_udevrulesdir}"
+    skip_lines: []
+    scope: "files"
     
   # === devel包替换为pkgconfig（依赖行，省略scope默认为dependencies） ===
   - pattern: "fmt-devel"
@@ -105,9 +110,6 @@ replacements:
   - pattern: "utf8cpp-devel"
     replace: "utf8cpp"
     skip_lines: []
-  - pattern: "qt6-base-devel"
-    replace: "pkgconfig(Qt6)"
-    skip_lines: []
   - pattern: "libX11-devel"
     replace: "pkgconfig(x11)"
     skip_lines: []
@@ -164,6 +166,39 @@ replacements:
     skip_lines: []
   - pattern: "qt6-remoteobjects-devel"
     replace: "pkgconfig(Qt6RemoteObjects)"
+    skip_lines: []
+  - pattern: "gobject-introspection-devel"
+    replace: "pkgconfig(gobject-introspection-1.0)"
+    skip_lines: []
+  - pattern: "shadow-utils"
+    replace: "shadow"
+    skip_lines: []
+  - pattern: "libyaml-devel"
+    replace: "pkgconfig(yaml-0.1)"
+    skip_lines: []
+  - pattern: "libmount-devel"
+    replace: "pkgconfig(mount)"
+    skip_lines: []
+  - pattern: "libuuid-devel"
+    replace: "pkgconfig(uuid)"
+    skip_lines: []
+  - pattern: "libfdisk-devel"
+    replace: "pkgconfig(fdisk)"
+    skip_lines: []
+  - pattern: "libblkid-devel"
+    replace: "pkgconfig(blkid)"
+    skip_lines: []
+  - pattern: "device-mapper-devel"
+    replace: "pkgconfig(devmapper)"
+    skip_lines: []
+  - pattern: "libXext-devel"
+    replace: "pkgconfig(xext)"
+    skip_lines: []
+  - pattern: "libXi-devel"
+    replace: "pkgconfig(xi)"
+    skip_lines: []
+  - pattern: "libICE-devel"
+    replace: "pkgconfig(ice)"
     skip_lines: []
   
   # scope限制替换区域，all是全局，不写默认是替换依赖。
