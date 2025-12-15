@@ -1,7 +1,7 @@
 # spec 文件格式化和替换配置文件
 
 # 作者信息 - 用于 SPDX-FileContributor
-contributor: "yyjeqhc <1772413353@qq.com>"
+contributor: "yyjeqhc <jialin.oerv@isrc.iscas.ac.cn>"
 
 # 字符串替换规则
 replacements:
@@ -200,10 +200,17 @@ replacements:
   - pattern: "libICE-devel"
     replace: "pkgconfig(ice)"
     skip_lines: []
+  - pattern: "libGLU-devel"
+    replace: "pkgconfig(glu)"
+    skip_lines: []
   
   # scope限制替换区域，all是全局，不写默认是替换依赖。
   - pattern: "test-replace"
     replace: "all"
+    scope: "all"
+    skip_lines: []
+  - pattern: "1772413353@qq.com"
+    replace: "jialin.oerv@isrc.iscas.ac.cn"
     scope: "all"
     skip_lines: []
 # 删除规则 - 匹配到这些模式的行将被删除

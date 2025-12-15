@@ -257,7 +257,20 @@ fn process_spec_file(path: &Path, config: &Config) -> Result<usize, String> {
     let lines: Vec<String> = content.lines().map(|s| s.to_string()).collect();
     
     // 1. 提取头部信息（SPDX-FileContributor），如果没有则使用配置的
-    let contributor = extract_contributor(&lines, &config.contributor);
+    let mut contributor = extract_contributor(&lines, &config.contributor);
+    
+    // 1.1 对 contributor 应用 scope="all" 的替换规则
+    for replacement in &config.replacements {
+        if replacement.scope == "all" {
+            if replacement.is_regex {
+                if let Ok(re) = Regex::new(&replacement.pattern) {
+                    contributor = re.replace_all(&contributor, &replacement.replace).to_string();
+                }
+            } else {
+                contributor = contributor.replace(&replacement.pattern, &replacement.replace);
+            }
+        }
+    }
     
     // 2. 提取主体内容（去除头部和尾部）
     let body_lines = extract_body(&lines);
