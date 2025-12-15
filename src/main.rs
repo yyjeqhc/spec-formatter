@@ -275,6 +275,9 @@ fn process_spec_file(path: &Path, config: &Config) -> Result<usize, String> {
     // 2. 提取主体内容（去除头部和尾部）
     let body_lines = extract_body(&lines);
     
+    // 2.1 提取 Name 字段值（用于 %files 区段的 %{name} 展开）
+    let package_name = extract_package_name(&body_lines);
+    
     // 3. 全局应用删除规则（在分离区域之前）
     let (body_lines, deletion_count) = apply_deletions(body_lines, &config.deletions);
     
@@ -303,10 +306,10 @@ fn process_spec_file(path: &Path, config: &Config) -> Result<usize, String> {
     let header_section = split_multi_dependency_lines(header_section);
     
     // 5.7 应用字符串替换到头部区（scope="dependencies" 或 "all"）
-    let (header_section, header_replace_count) = apply_replacements_by_scope(header_section, &config.replacements, "header");
+    let (header_section, header_replace_count) = apply_replacements_by_scope(header_section, &config.replacements, "header", None);
     
-    // 6. 对脚本区应用替换（scope="files" 或 "all"）
-    let (script_section, script_replace_count) = apply_replacements_by_scope(script_section, &config.replacements, "script");
+    // 6. 对脚本区应用替换（scope="files" 或 "all"），在 %files 区段展开 %{name}
+    let (script_section, script_replace_count) = apply_replacements_by_scope(script_section, &config.replacements, "script", Some(&package_name));
     
     // 7. 合并头部区和脚本区
     let mut final_lines = header_section;
@@ -357,6 +360,18 @@ fn extract_contributor(lines: &[String], default_contributor: &str) -> String {
         }
     }
     default_contributor.to_string()
+}
+
+fn extract_package_name(lines: &[String]) -> String {
+    for line in lines {
+        let trimmed = line.trim();
+        if trimmed.starts_with("Name:") {
+            if let Some(name) = trimmed.strip_prefix("Name:") {
+                return name.trim().to_string();
+            }
+        }
+    }
+    "".to_string()
 }
 
 fn extract_body(lines: &[String]) -> Vec<String> {
@@ -824,7 +839,8 @@ fn apply_replacements(lines: Vec<String>, replacements: &[Replacement]) -> (Vec<
 // 根据区域和 scope 应用替换
 // region: "header" (头部定义区) 或 "script" (脚本/文件区)
 // scope: "dependencies" (只替换依赖行), "files" (只替换%files区), "all" (所有行)
-fn apply_replacements_by_scope(lines: Vec<String>, replacements: &[Replacement], region: &str) -> (Vec<String>, usize) {
+// package_name: 用于在 %files 区段展开 %{name} 宏
+fn apply_replacements_by_scope(lines: Vec<String>, replacements: &[Replacement], region: &str, package_name: Option<&str>) -> (Vec<String>, usize) {
     let mut result = Vec::new();
     let mut count = 0;
     let mut in_files_section = false;
@@ -932,6 +948,22 @@ fn apply_replacements_by_scope(lines: Vec<String>, replacements: &[Replacement],
                         new_line = replaced;
                         changed = true;
                         break; // 重新开始遍历所有规则
+                    }
+                }
+            }
+        }
+        
+        // 在 %files 区段展开 %{name} 宏
+        if in_files_section && region == "script" {
+            if let Some(pkg_name) = package_name {
+                if !pkg_name.is_empty() && new_line.contains("%{name}") {
+                    let expanded = new_line.replace("%{name}", pkg_name);
+                    if expanded != new_line {
+                        println!("{} {}", "原始行:".yellow(), new_line.trim());
+                        println!("{} {}", "修改为:".green(), expanded.trim());
+                        println!("{}", "(展开 %{name} 宏)".cyan());
+                        println!("---");
+                        new_line = expanded;
                     }
                 }
             }

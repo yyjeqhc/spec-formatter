@@ -160,5 +160,10 @@ test-replace
 %{_qt6_includedir}/sqldrivers/libqsqlite.so
 %{_qt6_headerdir}/*
 %{_qt6_libdir}/cmake/*
+%{_qt6_libdir}/%{name}/*
+
+%files -n %{name}.lang
+%{_qt6_headerdir}/QtXml/
+%{_qt6_headerdir}/%{name}/aaa.so
 
 ldconfig_scriptlets last
