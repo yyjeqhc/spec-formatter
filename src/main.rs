@@ -76,7 +76,7 @@ struct FormattingConfig {
 
 const HEADER_TEMPLATE: &str = r#"# SPDX-FileCopyrightText: (C) 2025 Institute of Software, Chinese Academy of Sciences (ISCAS)
 # SPDX-FileCopyrightText: (C) 2025 openRuyi Project Contributors
-# SPDX-FileContributor: {contributor}
+{contributors}
 #
 # SPDX-License-Identifier: MulanPSL-2.0
 "#;
@@ -328,7 +328,7 @@ fn process_spec_file(path: &Path, config: &Config) -> Result<usize, String> {
     let mut final_content = String::new();
     
     // 添加头部
-    final_content.push_str(&HEADER_TEMPLATE.replace("{contributor}", &contributor));
+    final_content.push_str(&HEADER_TEMPLATE.replace("{contributors}", &contributor));
     final_content.push('\n');
     
     // 添加主体
@@ -349,17 +349,27 @@ fn process_spec_file(path: &Path, config: &Config) -> Result<usize, String> {
 }
 
 fn extract_contributor(lines: &[String], default_contributor: &str) -> String {
+    let mut contributors = Vec::new();
+    
     for line in lines {
         if line.contains("SPDX-FileContributor:") {
             if let Some(contributor) = line.split(':').nth(1) {
                 let contrib = contributor.trim();
                 if !contrib.is_empty() {
-                    return contrib.to_string();
+                    contributors.push(contrib.to_string());
                 }
             }
         }
     }
-    default_contributor.to_string()
+    
+    if contributors.is_empty() {
+        format!("# SPDX-FileContributor: {}", default_contributor)
+    } else {
+        contributors.iter()
+            .map(|c| format!("# SPDX-FileContributor: {}", c))
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
 }
 
 fn extract_package_name(lines: &[String]) -> String {

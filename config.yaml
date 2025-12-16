@@ -203,6 +203,9 @@ replacements:
   - pattern: "libGLU-devel"
     replace: "pkgconfig(glu)"
     skip_lines: []
+  - pattern: "qt6-rpm-macros"
+    replace: "qt6-macros"
+    skip_lines: []
   
   # scope限制替换区域，all是全局，不写默认是替换依赖。
   - pattern: "test-replace"
