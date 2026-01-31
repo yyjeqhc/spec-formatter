@@ -1,3 +1,4 @@
+use chrono::Datelike;
 use clap::Parser;
 use colored::*;
 use regex::Regex;
@@ -74,8 +75,8 @@ struct FormattingConfig {
     source_patch_align: bool,
 }
 
-const HEADER_TEMPLATE: &str = r#"# SPDX-FileCopyrightText: (C) 2026 Institute of Software, Chinese Academy of Sciences (ISCAS)
-# SPDX-FileCopyrightText: (C) 2026 openRuyi Project Contributors
+const HEADER_TEMPLATE: &str = r#"# SPDX-FileCopyrightText: (C) {year} Institute of Software, Chinese Academy of Sciences (ISCAS)
+# SPDX-FileCopyrightText: (C) {year} openRuyi Project Contributors
 {contributors}
 #
 # SPDX-License-Identifier: MulanPSL-2.0
@@ -261,10 +262,24 @@ fn process_spec_file(path: &Path, config: &Config) -> Result<usize, String> {
 
     let lines: Vec<String> = content.lines().map(|s| s.to_string()).collect();
 
-    // 1. 提取头部信息（SPDX-FileContributor），如果没有则使用配置的
-    let mut contributor = extract_contributor(&lines, &config.contributor);
+    // 1. 检测是否已有 SPDX header
+    let has_existing_header = has_spdx_header(&lines);
+    let existing_header = if has_existing_header {
+        extract_existing_header(&lines)
+    } else {
+        String::new()
+    };
 
-    // 1.1 对 contributor 应用 scope="all" 的替换规则
+    // 1.1 提取或生成 contributor 信息
+    let mut contributor = if has_existing_header {
+        // 已有 header，提取 contributor（不用于 header，仅用于后续 scope="all" 替换）
+        extract_contributor(&lines, &config.contributor)
+    } else {
+        // 无 header，使用配置的 contributor
+        format!("# SPDX-FileContributor: {}", config.contributor)
+    };
+
+    // 1.2 对 contributor 应用 scope="all" 的替换规则
     for replacement in &config.replacements {
         if replacement.scope == "all" {
             if replacement.is_regex {
@@ -343,7 +358,20 @@ fn process_spec_file(path: &Path, config: &Config) -> Result<usize, String> {
     let mut final_content = String::new();
 
     // 添加头部
-    final_content.push_str(&HEADER_TEMPLATE.replace("{contributors}", &contributor));
+    if has_existing_header {
+        // 保留原有的完整 header
+        final_content.push_str(&existing_header);
+        if !existing_header.ends_with('\n') {
+            final_content.push('\n');
+        }
+    } else {
+        // 生成新 header，使用当前年份
+        let current_year = chrono::Local::now().year();
+        let header = HEADER_TEMPLATE
+            .replace("{year}", &current_year.to_string())
+            .replace("{contributors}", &contributor);
+        final_content.push_str(&header);
+    }
     final_content.push('\n');
 
     // 添加主体
@@ -360,6 +388,45 @@ fn process_spec_file(path: &Path, config: &Config) -> Result<usize, String> {
     fs::write(path, final_content).map_err(|e| format!("写入文件失败: {}", e))?;
 
     Ok(deletion_count + fixed_count + header_replace_count + script_replace_count)
+}
+
+// 检测文件是否已有 SPDX header
+fn has_spdx_header(lines: &[String]) -> bool {
+    for line in lines.iter().take(10) {
+        let trimmed = line.trim();
+        if trimmed.starts_with("# SPDX-FileCopyrightText:")
+            || trimmed.starts_with("# SPDX-License-Identifier:")
+        {
+            return true;
+        }
+        // 如果遇到非注释行（不是空行也不是#开头），说明没有header
+        if !trimmed.is_empty() && !trimmed.starts_with('#') {
+            return false;
+        }
+    }
+    false
+}
+
+// 提取已有的完整 SPDX header（包括所有SPDX相关行和空注释行）
+fn extract_existing_header(lines: &[String]) -> String {
+    let mut header_lines = Vec::new();
+
+    for line in lines {
+        let trimmed = line.trim();
+
+        // SPDX 相关行或纯注释行
+        if trimmed.starts_with("# SPDX-")
+            || trimmed.starts_with("# SPDX-License-Identifier:")
+            || (trimmed.starts_with('#') && trimmed.len() <= 2)
+        {
+            header_lines.push(line.clone());
+        } else if !trimmed.is_empty() {
+            // 遇到第一个非空非注释行，header结束
+            break;
+        }
+    }
+
+    header_lines.join("\n")
 }
 
 fn extract_contributor(lines: &[String], default_contributor: &str) -> String {
