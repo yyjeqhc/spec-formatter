@@ -1047,27 +1047,35 @@ fn apply_replacements_by_scope(
                         }
                     }
                 } else {
-                    // 对于 dependencies scope，使用精确匹配
+                    // 对于 dependencies scope，使用精确匹配（单词边界）
                     let replaced = if replacement.scope == "dependencies" {
-                        // 对于依赖项，需要确保包名是完整的，不是其他包名的前缀
-                        // 例如：zlib-devel 不应该匹配 zlib-devel-static
+                        // 对于依赖项，需要确保包名是完整的，不是其他包名的一部分
+                        // 例如：glib-devel 不应该匹配 json-glib-devel
+                        //      zlib-devel 不应该匹配 zlib-devel-static
                         let pattern_str = regex::escape(&replacement.pattern);
-                        // 使用正则匹配，确保后面跟的是空格、比较符或行尾，而不是连字符
-                        let full_pattern = format!(r"{}\b", pattern_str);
+                        // 匹配模式：确保 pattern 前后不是连字符或字母数字
+                        // (?:^|\s) 表示行首或空白字符
+                        // (?:\s|$|>=|<=|=|<|>) 表示空白、行尾或比较符
+                        let full_pattern = format!(r"(?:^|\s)({})(?:\s|$|>=|<=|=|<|>)", pattern_str);
                         if let Ok(re) = Regex::new(&full_pattern) {
-                            // 但还要排除后面紧跟连字符的情况
-                            let check_pattern = format!(r"{}-", pattern_str);
-                            if let Ok(check_re) = Regex::new(&check_pattern) {
-                                if check_re.is_match(&new_line) {
-                                    // 如果匹配到 "pattern-"，说明这是更长包名的一部分，不替换
-                                    new_line.clone()
+                            re.replace_all(&new_line, |caps: &regex::Captures| {
+                                let full_match = caps.get(0).unwrap().as_str();
+                                // 保留前导空白
+                                let leading = if full_match.starts_with(char::is_whitespace) {
+                                    &full_match[..1]
                                 } else {
-                                    // 否则进行替换
-                                    re.replace_all(&new_line, &replacement.replace).to_string()
-                                }
-                            } else {
-                                new_line.clone()
-                            }
+                                    ""
+                                };
+                                // 保留尾随字符（空白或比较符）
+                                let trailing_char = full_match.chars().last().unwrap();
+                                let trailing = if trailing_char.is_whitespace() 
+                                    || ['>', '<', '='].contains(&trailing_char) {
+                                    &full_match[full_match.len()-1..]
+                                } else {
+                                    ""
+                                };
+                                format!("{}{}{}", leading, &replacement.replace, trailing)
+                            }).to_string()
                         } else {
                             new_line.clone()
                         }
