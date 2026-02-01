@@ -17,10 +17,14 @@ Group: ccc
 License: LGPL-3.0-only OR GPL-3.0-only WITH Qt-GPL-exception-1.0
 URL:  https://www.qt.io
 Source0:        https://download.qt.io/official_releases/qt/%{short_version}/%{real_version}%{tar_suffix}/submodules/%{tar_name}-%{real_version}%{tar_suffix}.tar.xz
+#!RemoteAsset should not change.
+Source1:     http://hello.com/a.txt
 Source6:                   10-qt6-check-opengl2.sh
 Source10: macros.qt6-qtbase
 Source20: assistant.desktop
 Source21: designer.desktop
+#!RemoteAsset:  sha256:should not change.
+Source31:     http://hello.com/a.txt
 BuildSystem: cmake
 Patch1:  qtbase-CMake-Install-objects-files-into-ARCHDATADIR.patch
 ldconfig_scriptlets header 

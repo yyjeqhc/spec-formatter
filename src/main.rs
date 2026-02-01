@@ -556,46 +556,43 @@ fn ensure_blank_before_description(lines: Vec<String>) -> Vec<String> {
 }
 
 fn ensure_remote_asset(lines: Vec<String>) -> Vec<String> {
-    let mut url_index: Option<usize> = None;
-    let mut first_source_index: Option<usize> = None;
-    let mut has_remote_asset = false;
+    let mut result = Vec::new();
 
-    // 第一遍：找到 URL 行、第一个 Source 行和是否已有 RemoteAsset
-    for (i, line) in lines.iter().enumerate() {
+    // 遍历所有行，检查每个 Source 是否需要添加 #!RemoteAsset
+    let mut i = 0;
+    while i < lines.len() {
+        let line = &lines[i];
         let trimmed = line.trim();
 
-        if trimmed.starts_with("URL:") {
-            url_index = Some(i);
-        } else if trimmed.starts_with("Source") && first_source_index.is_none() {
-            first_source_index = Some(i);
-        } else if trimmed.starts_with("#!RemoteAsset:") {
-            // 支持旧格式 #!RemoteAsset 和新格式 #!RemoteAsset: sha256: xxxxx
-            has_remote_asset = true;
+        // 检查是否是 Source 行
+        if trimmed.starts_with("Source") {
+            // 提取 Source 的值（冒号后面的内容）
+            if let Some(colon_pos) = trimmed.find(':') {
+                let value = trimmed[colon_pos + 1..].trim();
+
+                // 检查值是否是 URL（以 http:// 或 https:// 开头）
+                let is_url = value.starts_with("http://") || value.starts_with("https://");
+
+                if is_url {
+                    // 检查上一行是否已经是 #!RemoteAsset
+                    let has_remote_asset = if i > 0 {
+                        let prev_line = &lines[i - 1];
+                        let prev_trimmed = prev_line.trim();
+                        prev_trimmed.starts_with("#!RemoteAsset")
+                    } else {
+                        false
+                    };
+
+                    // 如果上一行不是 #!RemoteAsset，则在当前行之前添加
+                    if !has_remote_asset {
+                        result.push("#!RemoteAsset:  sha256:".to_string());
+                    }
+                }
+            }
         }
-    }
 
-    // 如果已有 RemoteAsset，或没有 URL/Source，直接返回原内容
-    if has_remote_asset || url_index.is_none() || first_source_index.is_none() {
-        return lines;
-    }
-
-    let url_idx = url_index.unwrap();
-    let source_idx = first_source_index.unwrap();
-
-    // 如果 URL 在 Source 之后，说明顺序不对，直接返回
-    if url_idx >= source_idx {
-        return lines;
-    }
-
-    // 第二遍：构建结果，在 URL 和第一个 Source 之间插入 #!RemoteAsset
-    let mut result = Vec::new();
-    for (i, line) in lines.iter().enumerate() {
         result.push(line.clone());
-
-        // 在 URL 行之后立即插入 #!RemoteAsset
-        if i == url_idx {
-            result.push("#!RemoteAsset:  sha256:".to_string());
-        }
+        i += 1;
     }
 
     result
@@ -1056,7 +1053,8 @@ fn apply_replacements_by_scope(
                         // 匹配模式：确保 pattern 前后不是连字符或字母数字
                         // (?:^|\s) 表示行首或空白字符
                         // (?:\s|$|>=|<=|=|<|>) 表示空白、行尾或比较符
-                        let full_pattern = format!(r"(?:^|\s)({})(?:\s|$|>=|<=|=|<|>)", pattern_str);
+                        let full_pattern =
+                            format!(r"(?:^|\s)({})(?:\s|$|>=|<=|=|<|>)", pattern_str);
                         if let Ok(re) = Regex::new(&full_pattern) {
                             re.replace_all(&new_line, |caps: &regex::Captures| {
                                 let full_match = caps.get(0).unwrap().as_str();
@@ -1068,14 +1066,16 @@ fn apply_replacements_by_scope(
                                 };
                                 // 保留尾随字符（空白或比较符）
                                 let trailing_char = full_match.chars().last().unwrap();
-                                let trailing = if trailing_char.is_whitespace() 
-                                    || ['>', '<', '='].contains(&trailing_char) {
-                                    &full_match[full_match.len()-1..]
+                                let trailing = if trailing_char.is_whitespace()
+                                    || ['>', '<', '='].contains(&trailing_char)
+                                {
+                                    &full_match[full_match.len() - 1..]
                                 } else {
                                     ""
                                 };
                                 format!("{}{}{}", leading, &replacement.replace, trailing)
-                            }).to_string()
+                            })
+                            .to_string()
                         } else {
                             new_line.clone()
                         }
