@@ -15,12 +15,6 @@ replacements:
     replace: "qt6-macro"
     skip_lines: []
     
-  # 正则表达式替换 (qt6-qt* -> qt6-*)
-  - pattern: "qt6-qt([a-z]+)"
-    replace: "qt6-$1"
-    skip_lines: ["Provides:"]
-    is_regex: true
-    
   # === 文件路径替换（只在 %files 区段生效） ===
   - pattern: "_qt6_headerdir"
     replace: "_qt6_includedir"
@@ -125,10 +119,10 @@ replacements:
   - pattern: "glib2-devel"
     replace: "glib-devel"
     skip_lines: []
-  - pattern: "qt6-shadertools-devel"
+  - pattern: "qt6-qtshadertools-devel"
     replace: "pkgconfig(Qt6ShaderTools)"
     skip_lines: []
-  - pattern: "qt6-svg-devel"
+  - pattern: "qt6-qtsvg-devel"
     replace: "pkgconfig(Qt6Svg)"
     skip_lines: []
   - pattern: "glib2-devel"
@@ -137,34 +131,34 @@ replacements:
   - pattern: "glib-devel"
     replace: "pkgconfig(glib-2.0)"
     skip_lines: []
-  - pattern: "qt6-websockets-devel"
+  - pattern: "qt6-qtwebsockets-devel"
     replace: "pkgconfig(Qt6WebSockets)"
     skip_lines: []
-  - pattern: "qt6-serialport-devel"
+  - pattern: "qt6-qtserialport-devel"
     replace: "pkgconfig(Qt6SerialPort)"
     skip_lines: []
-  - pattern: "qt6-serialbus-devel"
+  - pattern: "qt6-qtserialbus-devel"
     replace: "pkgconfig(Qt6SerialBus)"
     skip_lines: []
-  - pattern: "qt6-httpserver-devel"
+  - pattern: "qt6-qthttpserver-devel"
     replace: "pkgconfig(Qt6HttpServer)"
     skip_lines: []
   - pattern: "hunspell-devel"
     replace: "pkgconfig(hunspell)"
     skip_lines: []
-  - pattern: "qt6-webchannel-devel"
+  - pattern: "qt6-qtwebchannel-devel"
     replace: "pkgconfig(Qt6WebChannel)"
     skip_lines: []
-  - pattern: "qt6-virtualkeyboard-devel"
+  - pattern: "qt6-qtvirtualkeyboard-devel"
     replace: "pkgconfig(Qt6VirtualKeyboard)"
     skip_lines: []
-  - pattern: "qt6-sensors-devel"
+  - pattern: "qt6-qtsensors-devel"
     replace: "pkgconfig(Qt6Sensors)"
     skip_lines: []
-  - pattern: "qt6-scxml-devel"
+  - pattern: "qt6-qtscxml-devel"
     replace: "pkgconfig(Qt6Scxml)"
     skip_lines: []
-  - pattern: "qt6-remoteobjects-devel"
+  - pattern: "qt6-qtremoteobjects-devel"
     replace: "pkgconfig(Qt6RemoteObjects)"
     skip_lines: []
   - pattern: "gobject-introspection-devel"
